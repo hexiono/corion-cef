@@ -6,6 +6,14 @@
 [.lead]
 Binary distributions of the https://github.com/chromiumembedded/cef[Chromium Embedded Framework] built from source with the proprietary codecs (H.264, AAC, HEVC), on GitHub's own runners, for the in-app browser of https://github.com/monorepo-labs/dray[Dray].
 
+[IMPORTANT]
+====
+*Corion's copy.* This repository builds the CEF that Corion's CefSharp 156.0.300 needs, `156.0.31+ge603d97+chromium-156.0.8078.100`, for `windows64` only, with H.264 and AAC, so that MP4 video plays in Corion.
+The distribution is not published as a release: it is the artifact `cef-distrib-windows64` of the *Build CEF* run (kept 30 days).
+Its `libcef.dll` and the files beside it replace those of the official CEF 156.0.31 in Corion's build.
+Everything below is from https://github.com/monorepo-labs/dray-cef[monorepo-labs/dray-cef].
+====
+
 [NOTE]
 ====
 This is a fork of https://github.com/KodeinKoders/BoCEFwPC[KodeinKoders/BoCEFwPC] (MIT), which did all the work of building CEF in chained jobs on free runners.

@@ -57,8 +57,11 @@ jobs:
           run-id: ${{ env.SOURCE_RUN_ID }}
           github-token: ${{ github.token }}
 
+      # Corion: no public release of the codec binaries. The distribution stays
+      # the run's artifact cef-distrib-<platform> (30 days); set the repository
+      # variable PUBLISH_RELEASE=true to publish it as a release again.
       - name: Create or update the release
-        if: steps.find.outputs.count != '0'
+        if: steps.find.outputs.count != '0' && vars.PUBLISH_RELEASE == 'true'
         run: scripts/cef-build.sh publish
 
       # Only a run that succeeded: a failed or cancelled one keeps its trees, to
