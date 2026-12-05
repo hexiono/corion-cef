@@ -1,16 +1,17 @@
-name: Watch CEF
+name: Watch CefSharp
 
-# Every night, looks for a new version on the CEF branch of CEF_VERSION (an LTS
-# branch, which gets a commit every one to three weeks, between the afternoon
-# and 1:30 of the night, Paris time). When there is one, writes it in
-# CEF_VERSION on main and starts Build CEF for every platform of platforms.json.
+# Every night, looks for a new stable CefSharp on NuGet and reads the exact CEF version it is built
+# against (the README of its chromiumembeddedframework.runtime.win-x64 package). Corion's MP4 engine must
+# be that exact version, so when it changes: writes it in CEF_VERSION on main, starts Build CEF for every
+# platform of platforms.json, and opens an issue as a reminder to move Corion to that CefSharp too
+# (PackageReference and CorionCefVersion in Corion.csproj, $version in tools\get-mp4-cef.ps1).
 #
-# A version is started once: the next nights, CEF_VERSION has it already. A
-# build that fails is carried on by hand (Re-run failed jobs, resume_run).
+# A version is started once: the next nights, CEF_VERSION has it already. A build that fails is carried
+# on by hand (Re-run failed jobs, or Build CEF with resume_run).
 
 on:
-  # No schedule: Dray pins one CEF version (the cef crate's), and moves to the
-  # next one on purpose, by hand.
+  schedule:
+    - cron: "17 3 * * *" # 03:17 UTC every night
   workflow_dispatch:
     inputs:
       dry_run:
@@ -21,6 +22,7 @@ on:
 permissions:
   contents: write # commits CEF_VERSION
   actions: write # starts Build CEF
+  issues: write # the reminder to move Corion
 
 concurrency:
   group: watch
@@ -28,7 +30,7 @@ concurrency:
 
 jobs:
   watch:
-    name: Look for a new version
+    name: Look for a new CefSharp
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -38,19 +40,36 @@ jobs:
         with:
           ref: main
 
-      - name: Compute the version of the branch's last commit
+      - name: Read CefSharp's CEF version from NuGet
         id: latest
-        run: scripts/cef-build.sh latest-version
+        run: |
+          set -euo pipefail
+          nuget=https://api.nuget.org/v3-flatcontainer
+          cefsharp="$(curl -fsSL "$nuget/cefsharp.common.netcore/index.json" | jq -r '[.versions[] | select(contains("-") | not)] | last')"
+          runtime="$(curl -fsSL "$nuget/cefsharp.common.netcore/$cefsharp/cefsharp.common.netcore.nuspec" |
+            grep -oE 'id="chromiumembeddedframework\.runtime" version="\[[0-9.]+' | grep -oE '[0-9][0-9.]+$')"
+          curl -fsSL -o runtime.nupkg "$nuget/chromiumembeddedframework.runtime.win-x64/$runtime/chromiumembeddedframework.runtime.win-x64.$runtime.nupkg"
+          version="$(unzip -p runtime.nupkg README.txt | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\+g[0-9a-f]+\+chromium-[0-9.]+' | head -1)"
+          rm runtime.nupkg
+          [[ -n "$version" ]] || { echo "::error::No CEF version in the README of chromiumembeddedframework.runtime.win-x64 $runtime."; exit 1; }
+          current="$(tr -d '[:space:]' < CEF_VERSION)"
+          echo "CefSharp $cefsharp uses CEF $version (CEF_VERSION is $current)." | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "cefsharp=$cefsharp"
+            echo "version=$version"
+            if [[ "$version" != "$current" ]]; then echo "new=true"; else echo "new=false"; fi
+          } >> "$GITHUB_OUTPUT"
 
       - name: Write it in CEF_VERSION
         if: steps.latest.outputs.new == 'true' && !inputs.dry_run
         env:
           VERSION: ${{ steps.latest.outputs.version }}
+          CEFSHARP: ${{ steps.latest.outputs.cefsharp }}
         run: |
           echo "$VERSION" > CEF_VERSION
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Move to CEF $VERSION" CEF_VERSION
+          git commit -m "Move to CEF $VERSION (CefSharp $CEFSHARP)" CEF_VERSION
           git push origin HEAD:main
 
       # The version is also given as cef_version, for the name of the run.
@@ -62,3 +81,19 @@ jobs:
           platforms="$(jq -r 'keys_unsorted | join(",")' platforms.json)"
           gh workflow run build.yml --ref main -f platforms="$platforms" -f cef_version="$VERSION"
           echo "Started Build CEF of $VERSION for $platforms." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Remind to move Corion
+        if: steps.latest.outputs.new == 'true' && !inputs.dry_run
+        env:
+          VERSION: ${{ steps.latest.outputs.version }}
+          CEFSHARP: ${{ steps.latest.outputs.cefsharp }}
+        run: |
+          {
+            echo "Build CEF has started for CEF \`$VERSION\` (the engine of CefSharp $CEFSHARP). It takes about 14 hours."
+            echo
+            echo "When it has finished, in Corion:"
+            echo "1. \`Corion.csproj\`: CefSharp.Wpf.HwndHost to **$CEFSHARP**, the CEF licence path to its runtime version, and \`CorionCefVersion\` to **$VERSION**."
+            echo "2. \`tools/get-mp4-cef.ps1\`: \`\$version\` to **$VERSION**."
+            echo "3. Run \`tools/get-mp4-cef.ps1\`, build, and check that an MP4 video plays."
+          } > issue.md
+          gh issue create --title "CefSharp $CEFSHARP is out: MP4 engine $VERSION is building" --body-file issue.md
