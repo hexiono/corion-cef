@@ -8,10 +8,14 @@ name: Watch CefSharp
 #
 # A version is started once: the next nights, CEF_VERSION has it already. A build that fails is carried
 # on by hand (Re-run failed jobs, or Build CEF with resume_run).
+#
+# On the 1st of every month it also builds the current version again, so a fresh distribution (kept 90
+# days) is always there for Corion's installer build to download, even when CefSharp has no new release.
 
 on:
   schedule:
     - cron: "17 3 * * *" # 03:17 UTC every night
+    - cron: "41 4 1 * *" # 04:41 UTC on the 1st: monthly rebuild of the current version
   workflow_dispatch:
     inputs:
       dry_run:
@@ -81,6 +85,19 @@ jobs:
           platforms="$(jq -r 'keys_unsorted | join(",")' platforms.json)"
           gh workflow run build.yml --ref main -f platforms="$platforms" -f cef_version="$VERSION"
           echo "Started Build CEF of $VERSION for $platforms." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Monthly rebuild of the current version
+        if: github.event.schedule == '41 4 1 * *' && steps.latest.outputs.new == 'false'
+        run: |
+          platforms="$(jq -r 'keys_unsorted | join(",")' platforms.json)"
+          version="$(tr -d '[:space:]' < CEF_VERSION)"
+          gh workflow run build.yml --ref main -f platforms="$platforms" -f cef_version="$version"
+          # A commit a month: GitHub turns off schedules after 60 days without activity.
+          date -u +%Y-%m-%d > LAST_REBUILD
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add LAST_REBUILD && git commit -m "Monthly rebuild of CEF $version" && git push origin HEAD:main
+          echo "Monthly rebuild of CEF $version for $platforms started." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Remind to move Corion
         if: steps.latest.outputs.new == 'true' && !inputs.dry_run
