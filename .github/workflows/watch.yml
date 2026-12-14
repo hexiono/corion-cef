@@ -4,7 +4,8 @@ name: Watch CefSharp
 # against (the README of its chromiumembeddedframework.runtime.win-x64 package). Corion's MP4 engine must
 # be that exact version, so when it changes: writes it in CEF_VERSION on main, starts Build CEF for every
 # platform of platforms.json, and opens an issue as a reminder to move Corion to that CefSharp too
-# (PackageReference and CorionCefVersion in Corion.csproj, $version in tools\get-mp4-cef.ps1).
+# (PackageReference and CorionCefVersion in Corion.csproj, $version in tools\get-mp4-cef.ps1; for the Linux
+# port, linux/cef-version.txt). Every platform of platforms.json is built: windows64 and linux64.
 #
 # A version is started once: the next nights, CEF_VERSION has it already. A build that fails is carried
 # on by hand (Re-run failed jobs, or Build CEF with resume_run).
@@ -112,5 +113,6 @@ jobs:
             echo "1. \`Corion.csproj\`: CefSharp.Wpf.HwndHost to **$CEFSHARP**, the CEF licence path to its runtime version, and \`CorionCefVersion\` to **$VERSION**."
             echo "2. \`tools/get-mp4-cef.ps1\`: \`\$version\` to **$VERSION**."
             echo "3. Run \`tools/get-mp4-cef.ps1\`, build, and check that an MP4 video plays."
+            echo "4. Linux (port/linux): \`linux/cef-version.txt\` to **$VERSION**, regenerate the CefGlue interop (\`linux/tools/regen-cefglue.sh\`), run \`linux/tools/get-mp4-cef.sh\` in WSL, and check that the MP4 test video plays."
           } > issue.md
           gh issue create --title "CefSharp $CEFSHARP is out: MP4 engine $VERSION is building" --body-file issue.md
